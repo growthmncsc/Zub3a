@@ -1,0 +1,1 @@
+const {hash}=require('../lib/auth');const readline=require('node:readline');const rl=readline.createInterface({input:process.stdin,output:process.stdout});rl.question('Contraseña (mínimo 12 caracteres, visible en esta terminal privada): ',p=>{if(p.length<12){console.error('Usa al menos 12 caracteres.');process.exitCode=1;}else console.log(hash(p));rl.close();});

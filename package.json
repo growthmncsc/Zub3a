@@ -1,0 +1,1 @@
+{"name":"comida-arabe-cdmx","version":"0.1.0","private":true,"type":"commonjs","engines":{"node":"22.x"},"scripts":{"dev":"node --env-file-if-exists=.env.local scripts/dev.js","db:init":"node --env-file-if-exists=.env.local scripts/init-db.js","hash":"node scripts/hash.js","test":"node --test scripts/test.js"},"dependencies":{"@neondatabase/serverless":"^1.0.2"}}
