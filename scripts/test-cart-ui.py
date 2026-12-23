@@ -1,0 +1,72 @@
+"""UI regression check. Start npm run dev on port 3100; requires Python Playwright."""
+import json
+import os
+from pathlib import Path
+from playwright.sync_api import sync_playwright, expect
+
+root = Path(__file__).resolve().parents[1]
+products = json.loads((root / 'data/catalog-zubea.json').read_text())
+catalog = {'products': products, 'dates': ['2099-12-24'], 'demo': True, 'shippingFee': 200, 'leadDays': 2}
+with sync_playwright() as p:
+    browser = p.chromium.launch(executable_path=os.getenv('PLAYWRIGHT_CHROMIUM_EXECUTABLE'), headless=True, args=['--no-sandbox', '--disable-dev-shm-usage'])
+    for width, height in [(390, 844), (1280, 900)]:
+        page = browser.new_page(viewport={'width': width, 'height': height})
+        errors = []
+        page.on('pageerror', lambda error: errors.append(str(error)))
+        page.route('**/api/app?action=catalog', lambda route: route.fulfill(json=catalog))
+        page.goto('http://127.0.0.1:3100/')
+        expect(page.get_by_role('heading', name='Pasa a recoger en Coyoacán')).to_be_visible()
+        expect(page.locator('#cart-access')).to_be_hidden()
+        add = page.get_by_role('button', name='Añadir Keppe en bola chica', exact=True)
+        add.click()
+        dialog = page.get_by_role('dialog')
+        expect(dialog).to_be_visible()
+        page.screenshot(path=f'/tmp/zub3a-popup-{width}.png')
+        expect(dialog.get_by_text('Keppe en bola chica', exact=True)).to_be_visible()
+        expect(dialog.get_by_role('link', name='Ver mi pedido →')).to_be_focused()
+        page.keyboard.press('Escape')
+        expect(dialog).to_be_hidden()
+        expect(add).to_be_focused()
+        expect(page.locator('#cart-access')).to_be_visible()
+        expect(page.locator('#cart-count')).to_have_text('1')
+        add.click()
+        dialog.get_by_role('button', name='Seguir eligiendo').click()
+        expect(page.locator('#cart-count')).to_have_text('2')
+        page.reload()
+        expect(page.locator('#cart-access')).to_contain_text('2 productos')
+        page.locator('#cart-access').get_by_role('link').click()
+        expect(page.locator('#cart-access')).to_be_hidden()
+        method = page.get_by_label('Modalidad de entrega')
+        expect(method).to_have_value('')
+        assert not method.evaluate('(e) => e.checkValidity()')
+        expect(page.locator('#shipping-total')).to_have_text('Elige cómo recibirlo')
+        expect(page.locator('#checkout-total')).to_have_text('$450 + envío por definir')
+        method.select_option('Delivery')
+        expect(page.locator('#shipping-total')).to_have_text('$200')
+        expect(page.locator('#checkout-total')).to_have_text('$650')
+        expect(page.get_by_label('Dirección de entrega')).to_be_visible()
+        assert page.get_by_label('Dirección de entrega').evaluate('(e) => e.required')
+        page.get_by_label('Nombre', exact=True).fill('Prueba local')
+        page.get_by_role('button', name='Sumar', exact=True).click()
+        expect(page.get_by_label('Nombre', exact=True)).to_have_value('Prueba local')
+        expect(method).to_have_value('Delivery')
+        expect(page.locator('#checkout-total')).to_have_text('$875')
+        method.select_option('Collect')
+        expect(page.locator('#shipping-total')).to_have_text('Sin costo · tú recoges')
+        expect(page.locator('#checkout-total')).to_have_text('$675')
+        expect(page.get_by_label('Dirección de entrega')).to_be_hidden()
+        assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+        page.get_by_role('button', name='Quitar', exact=True).click()
+        expect(page.locator('#cart-count')).to_have_text('0')
+        page.goto('http://127.0.0.1:3100/menu')
+        expect(page.locator('#cart-access')).to_be_hidden()
+        # Preserve the existing per-product cap and do not report a phantom addition.
+        page.evaluate("sessionStorage.setItem('ca_cart', JSON.stringify([{type:'product',id:'keppe-bola-chica',qty:20}]))")
+        page.reload()
+        page.get_by_role('button', name='Añadir Keppe en bola chica', exact=True).click()
+        expect(page.locator('#cart-count')).to_have_text('20')
+        expect(page.locator('#add-feedback')).to_contain_text('límite')
+        assert not errors, errors
+        print(f'PASS {width}px: modal, focus, persistence, cart, delivery totals, draft, quantity cap; no JS errors')
+        page.close()
+    browser.close()
